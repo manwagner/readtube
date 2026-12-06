@@ -27,5 +27,6 @@ URLs de Instagram van por el mismo flujo: readtube baja el audio y lo transcribe
 - **`--lang` no aplica**: el modelo detecta el idioma solo. Ver el idioma en el transcript para escribir el artículo.
 - **Login**: si el pedido anónimo falla, reintenta solo con cookies de Firefox (Martin está logueado ahí). `LoginRequiredError` → pedirle que entre a Instagram en Firefox.
 - **Cuidar la sesión**: uso personal de a pocos reels es seguro (1 pedido logueado por reel, User-Agent de su Firefox). No armar batches grandes de reels sobre su cuenta principal sin avisarle; para volumen, cuenta secundaria con `--cookies-from-browser firefox:<perfil>`.
-- **"no speech detected"**: reel de música + texto en pantalla. Decírselo; leer frames es una extensión pendiente, no improvisarla.
-- Requiere el extra `[instagram]` (`onnx-asr[hub]`, `av`), ya instalado en el venv de Book5. En el Mac: `pip install -e '.[instagram]'` antes del primer uso.
+- **Texto en pantalla**: sin voz, readtube lee los frames solo (`--frames auto`, default). Con `--frames on` suma el texto en pantalla a la voz: usarlo cuando el reel muestra placas, listas o datos que no se dicen, o para corregir nombres mal oídos. Las líneas vienen con `[on-screen]`; los subtítulos quemados repiten lo hablado, no duplicarlos en el artículo. Tarda ~2 min por reel de 60 s con cortes.
+- **"no speech or on-screen text"**: reel de música e imágenes sin texto. Decírselo, no inventar contenido.
+- Requiere el extra `[instagram]` (`onnx-asr[hub]`, `av`, `rapidocr`), ya instalado en el venv de Book5. En el Mac: `pip install -e '.[instagram]'` antes del primer uso.

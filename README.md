@@ -25,7 +25,7 @@ pip install "readtube[epub] @ git+https://github.com/unbalancedparentheses/readt
 # With Claude API
 pip install "readtube[claude] @ git+https://github.com/unbalancedparentheses/readtube.git"
 
-# With Instagram reels (local speech-to-text)
+# With Instagram reels (local speech-to-text + on-screen text)
 pip install "readtube[instagram] @ git+https://github.com/unbalancedparentheses/readtube.git"
 
 # Everything
@@ -133,12 +133,14 @@ readtube batch urls.txt -o ./articles/
 
 ### Instagram Reels
 
-Instagram publishes no captions, so readtube transcribes the audio locally:
+Instagram publishes no captions, so readtube transcribes the audio locally, and
+reads the text written on screen when there is no speech:
 
 ```bash
 readtube "https://www.instagram.com/reel/SHORTCODE/"                  # article
 readtube "https://www.instagram.com/reel/SHORTCODE/" --mode transcript
 readtube "https://www.instagram.com/reel/SHORTCODE/" --cookies-from-browser chrome
+readtube "https://www.instagram.com/reel/SHORTCODE/" --frames on       # speech + on-screen text
 ```
 
 - **Speech-to-text:** NVIDIA Parakeet TDT 0.6B v3 via [onnx-asr](https://github.com/istupakov/onnx-asr)
@@ -155,9 +157,19 @@ readtube "https://www.instagram.com/reel/SHORTCODE/" --cookies-from-browser chro
   requests carry your Firefox's own User-Agent (version read from the profile),
   so the session is not seen coming from a different browser. `readtube batch`
   waits a random 20-40 s between reels (time spent transcribing counts toward it).
-- **Limits:** only spoken words are captured. Reels that are music plus
-  on-screen text fail with "no speech detected". SponsorBlock and timestamp
-  links are YouTube-only (`--timestamps` still prints `[m:ss]` markers).
+- **On-screen text (`--frames`):** reels that are music plus captions, slides or
+  cards are read with OCR ([RapidOCR](https://github.com/RapidAI/RapidOCR) on
+  onnxruntime, offline). One frame per second is sampled, near-identical frames
+  are grouped into scenes, and one frame per scene is read; watermarks and lines
+  carried over from the previous scene are dropped. Lines come out prefixed
+  `[on-screen]`. `--frames auto` (default) reads frames only when there is no
+  speech; `on` adds them to the speech (burned-in subtitles also fix names the
+  speech model misheard); `off` never reads them. OCR takes ~2 s per scene, so
+  a 60 s reel with constant cuts takes ~2 min. The video is downloaded from the
+  CDN only when frames are read: no extra request to your account.
+- **Limits:** text that is only in images (no letters) or charts is not
+  described. SponsorBlock and timestamp links are YouTube-only (`--timestamps`
+  still prints `[m:ss]` markers).
 - **Windows Smart App Control:** onnxruntime's DLLs are Microsoft-signed and
   load fine; faster-whisper's ctranslate2 is blocked, which is why it is not used.
   SAC also blocks the pip-generated `readtube.exe` launcher: run
@@ -246,7 +258,7 @@ pip install -e ".[all]"
 pytest
 ```
 
-289 tests. 19 source files. 2 core dependencies.
+320 tests. 20 source files. 2 core dependencies.
 
 ## License
 

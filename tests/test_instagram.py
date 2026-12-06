@@ -235,9 +235,9 @@ class TestPipelineWiring:
         media = instagram.InstagramMedia(self.URL, "firefox", {"id": "ABC123"})
         monkeypatch.setattr(pipeline, "get_instagram_info", lambda url, b, v: (dict(self.INFO), media))
 
-        def segs(m, vid, verbose):
+        def segs(m, vid, verbose, frames="auto"):
             calls["segments"].append(m.browser)
-            return list(self.SEGS)
+            return list(self.SEGS), "asr"
 
         monkeypatch.setattr(pipeline, "get_instagram_segments", segs)
 

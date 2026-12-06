@@ -4,9 +4,10 @@ youtube-transcript-api
 ebooklib
 markdown
 
-# Optional: Instagram reels (local speech-to-text, no captions on Instagram)
+# Optional: Instagram reels (local speech-to-text + on-screen text OCR)
 # onnx-asr[hub]>=0.12
 # av>=12
+# rapidocr>=3
 
 # Optional: PDF output (requires system deps, see weasyprint docs)
 # weasyprint

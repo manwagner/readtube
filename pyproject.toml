@@ -38,7 +38,7 @@ html = ["markdown>=3.4"]
 pdf = ["weasyprint>=60.0", "markdown>=3.4"]
 claude = ["anthropic>=0.20.0"]
 openai = ["openai>=1.0.0"]
-instagram = ["onnx-asr[hub]>=0.12", "av>=12"]
+instagram = ["onnx-asr[hub]>=0.12", "av>=12", "rapidocr>=3"]
 all = [
     "ebooklib>=0.18",
     "markdown>=3.4",
@@ -47,6 +47,7 @@ all = [
     "openai>=1.0.0",
     "onnx-asr[hub]>=0.12",
     "av>=12",
+    "rapidocr>=3",
 ]
 dev = [
     "pytest>=7.0",

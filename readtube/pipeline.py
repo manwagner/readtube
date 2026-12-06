@@ -53,6 +53,7 @@ def process_single(
     genre: Optional[str] = None,
     cookies_browser: Optional[str] = None,
     prefetched: Optional[tuple] = None,
+    frames: str = "auto",
 ) -> str:
     """Process a single video URL (YouTube or Instagram). Returns the rendered content."""
 
@@ -75,12 +76,16 @@ def process_single(
         progress("downloading transcript...", verbose)
         if instagram:
             # Cache the timed segments so --timestamps does not re-transcribe.
-            segments = cache.get_transcript(video["video_id"], "asr")
+            # Keys: "asr" speech, "ocr" on-screen text (auto fallback when there
+            # is no speech), "asr+ocr" both (--frames on).
+            vid = video["video_id"]
+            keys = {"auto": ("asr", "ocr"), "on": ("asr+ocr",), "off": ("asr",)}[frames]
+            segments = next((c for c in (cache.get_transcript(vid, k) for k in keys) if c), None)
             if segments:
                 progress("  (from cache)", verbose)
             else:
-                segments = get_instagram_segments(ig_media, video["video_id"], verbose)
-                cache.set_transcript(video["video_id"], segments, "asr")
+                segments, source = get_instagram_segments(ig_media, vid, verbose, frames=frames)
+                cache.set_transcript(vid, segments, source)
             return segments_to_text(segments, include_timestamps=timestamps)
         cached = cache.get_transcript(video["video_id"], lang)
         if cached:

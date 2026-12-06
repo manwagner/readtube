@@ -21,6 +21,7 @@ from .errors import (
     LoginRequiredError,
     NetworkError,
     RateLimitError,
+    SpeechToTextError,
     VideoNotFoundError,
 )
 from .transcript import TranscriptSegment, _format_ts
@@ -28,6 +29,9 @@ from .video import VideoInfo, _best_thumbnail
 
 DEFAULT_COOKIES_BROWSER = "firefox"
 AUDIO_FORMAT = "bestaudio/best"
+# Video-only is enough for OCR; 1280 px covers a full-res reel.
+VIDEO_FORMAT = "bestvideo[height<=1280]/best[height<=1280]/best"
+FRAMES_MODES = ("auto", "on", "off")
 ID_PREFIX = "ig_"
 
 _IG_RE = re.compile(
@@ -217,14 +221,20 @@ def get_instagram_info(
     return _entry_to_video_info(raw, url), InstagramMedia(url, browser, raw)
 
 
-def download_audio(media: InstagramMedia, dest_dir: str, verbose: bool = True) -> str:
-    """Download the best audio-only stream (falls back to the full video).
+def download_media(
+    media: InstagramMedia,
+    dest_dir: str,
+    fmt: str = AUDIO_FORMAT,
+    verbose: bool = True,
+) -> str:
+    """Download one stream (audio by default) into dest_dir.
 
-    With the info dict from get_instagram_info, only the CDN is contacted."""
+    With the info dict from get_instagram_info, only the CDN is contacted:
+    format selection reruns locally over the formats already listed."""
     outtmpl = str(Path(dest_dir) / "%(id)s.%(ext)s")
 
     if media.raw is not None:
-        opts = _ydl_opts(media.browser, format=AUDIO_FORMAT, outtmpl=outtmpl)
+        opts = _ydl_opts(media.browser, format=fmt, outtmpl=outtmpl)
         try:
             with yt_dlp.YoutubeDL(opts) as ydl:
                 info = ydl.process_ie_result(dict(media.raw), download=True)
@@ -233,7 +243,7 @@ def download_audio(media: InstagramMedia, dest_dir: str, verbose: bool = True) -
             pass  # stale CDN URL or similar: re-extract below
 
     def action(browser: Optional[str]) -> str:
-        opts = _ydl_opts(browser, format=AUDIO_FORMAT, outtmpl=outtmpl)
+        opts = _ydl_opts(browser, format=fmt, outtmpl=outtmpl)
         with yt_dlp.YoutubeDL(opts) as ydl:
             info = ydl.extract_info(media.url, download=True)
             return ydl.prepare_filename(info)
@@ -242,18 +252,66 @@ def download_audio(media: InstagramMedia, dest_dir: str, verbose: bool = True) -
     return path
 
 
+def download_audio(media: InstagramMedia, dest_dir: str, verbose: bool = True) -> str:
+    """Download the best audio-only stream (falls back to the full video)."""
+    return download_media(media, dest_dir, AUDIO_FORMAT, verbose)
+
+
+def _is_no_speech(error: Exception) -> bool:
+    return "no speech detected" in str(error)
+
+
 def get_instagram_segments(
     media: InstagramMedia,
     video_id: str,
     verbose: bool = True,
-) -> List[TranscriptSegment]:
+    frames: str = "auto",
+) -> Tuple[List[TranscriptSegment], str]:
+    """Return (segments, source), source being "asr", "ocr" or "asr+ocr".
+
+    frames: "auto" reads on-screen text only when there is no speech,
+    "on" always adds it to the speech, "off" never reads frames."""
     from .asr import transcribe_file
+    from .onscreen import read_onscreen_text
+
+    if frames not in FRAMES_MODES:
+        raise ValueError(f"frames must be one of {FRAMES_MODES}, got {frames!r}")
 
     with tempfile.TemporaryDirectory(prefix="readtube-ig-") as tmp:
         if verbose:
             print("  downloading audio...", file=sys.stderr)
-        path = download_audio(media, tmp, verbose)
-        return transcribe_file(path, video_id, verbose=verbose)
+        audio_dir = Path(tmp) / "audio"
+        audio_dir.mkdir()
+        audio = download_media(media, str(audio_dir), AUDIO_FORMAT, verbose)
+        try:
+            speech = transcribe_file(audio, video_id, verbose=verbose)
+        except SpeechToTextError as e:
+            if frames == "off" or not _is_no_speech(e):
+                raise
+            speech = []
+            if verbose:
+                print("  no speech, reading the frames instead", file=sys.stderr)
+        if frames == "off" or (frames == "auto" and speech):
+            return speech, "asr"
+
+        if verbose:
+            print("  downloading video...", file=sys.stderr)
+        video_dir = Path(tmp) / "video"
+        video_dir.mkdir()
+        video = download_media(media, str(video_dir), VIDEO_FORMAT, verbose)
+        text = read_onscreen_text(video, video_id, verbose=verbose)
+
+    if frames == "on":
+        merged = sorted(speech + text, key=lambda s: s["start"])
+        if not merged:
+            raise SpeechToTextError(f"no speech or on-screen text in '{video_id}'")
+        return merged, "asr+ocr"
+    if not text:
+        raise SpeechToTextError(
+            f"no speech or on-screen text in '{video_id}'",
+            "the clip seems to be music and images only",
+        )
+    return text, "ocr"
 
 
 def segments_to_text(segments: List[TranscriptSegment], include_timestamps: bool = False) -> str:

@@ -54,6 +54,9 @@ def _add_common_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--genre", choices=["interview", "tutorial", "lecture", "documentary", "debate", "conference"], help="override genre detection")
     parser.add_argument("--cookies-from-browser", metavar="BROWSER",
                         help="browser to read login cookies from (Instagram; default: retry with firefox if needed)")
+    parser.add_argument("--frames", choices=["auto", "on", "off"], default="auto",
+                        help="Instagram: read on-screen text from the frames "
+                             "(auto: only when there is no speech; on: always add it; off: never)")
     parser.add_argument("--list-genres", action="store_true", help="show available genres")
     parser.add_argument("-v", "--verbose", action="store_true", help="show progress even when piping")
     parser.add_argument("-q", "--quiet", action="store_true", help="suppress all progress")
@@ -193,6 +196,7 @@ def _cmd_single(args, verbose: bool) -> None:
         no_sponsorblock=args.no_sponsorblock,
         genre=args.genre,
         cookies_browser=args.cookies_from_browser,
+        frames=args.frames,
     )
 
     # Print to stdout if no output file
@@ -230,6 +234,7 @@ def _cmd_playlist(args, verbose: bool) -> None:
         no_sponsorblock=args.no_sponsorblock,
         genre=args.genre,
         cookies_browser=args.cookies_from_browser,
+        frames=args.frames,
     )
 
     progress(f"\nprocessed {len(results)} videos", verbose)
@@ -262,6 +267,7 @@ def _cmd_batch(args, verbose: bool) -> None:
         no_sponsorblock=args.no_sponsorblock,
         genre=args.genre,
         cookies_browser=args.cookies_from_browser,
+        frames=args.frames,
     )
 
     progress(f"\nprocessed {len(results)} URLs", verbose)
