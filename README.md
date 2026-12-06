@@ -147,8 +147,14 @@ readtube "https://www.instagram.com/reel/SHORTCODE/" --cookies-from-browser chro
   (~650 MB) is downloaded from Hugging Face on first use.
 - **Login:** most reels need a logged-in session. If the anonymous request is
   refused, readtube retries with your Firefox cookies; pass
-  `--cookies-from-browser <browser>` to use another browser. No password is
-  ever asked for.
+  `--cookies-from-browser <browser>` to use another browser, or
+  `firefox:<profile>` for a specific Firefox profile (e.g. a secondary account).
+  No password is ever asked for.
+- **Session safety:** your account is only touched by one API request per reel
+  (the audio comes from the CDN, reusing that response). With Firefox cookies,
+  requests carry your Firefox's own User-Agent (version read from the profile),
+  so the session is not seen coming from a different browser. `readtube batch`
+  waits a random 20-40 s between reels (time spent transcribing counts toward it).
 - **Limits:** only spoken words are captured. Reels that are music plus
   on-screen text fail with "no speech detected". SponsorBlock and timestamp
   links are YouTube-only (`--timestamps` still prints `[m:ss]` markers).
@@ -240,7 +246,7 @@ pip install -e ".[all]"
 pytest
 ```
 
-258 tests. 19 source files. 2 core dependencies.
+289 tests. 19 source files. 2 core dependencies.
 
 ## License
 

@@ -11,6 +11,7 @@ from __future__ import annotations
 import re
 import sys
 import tempfile
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
@@ -26,6 +27,7 @@ from .transcript import TranscriptSegment, _format_ts
 from .video import VideoInfo, _best_thumbnail
 
 DEFAULT_COOKIES_BROWSER = "firefox"
+AUDIO_FORMAT = "bestaudio/best"
 ID_PREFIX = "ig_"
 
 _IG_RE = re.compile(
@@ -61,6 +63,59 @@ class _SilentLogger:
     warning = info = error = debug
 
 
+def parse_browser_spec(spec: str) -> Tuple[str, Optional[str], Optional[str], Optional[str]]:
+    """Parse yt-dlp's BROWSER[+KEYRING][:PROFILE][::CONTAINER] into its tuple form."""
+    spec, _, container = spec.partition("::")
+    browser, _, profile = spec.partition(":")
+    browser, _, keyring = browser.partition("+")
+    return (browser.strip().lower(), profile or None, keyring.upper() or None, container or None)
+
+
+def _firefox_profile_dir(profile: Optional[str]) -> Optional[Path]:
+    """The profile yt-dlp reads cookies from: the given one, else the one with
+    the most recently written cookies.sqlite."""
+    try:
+        from yt_dlp.cookies import _firefox_browser_dirs
+        roots = [Path(r) for r in _firefox_browser_dirs()]
+    except Exception:
+        return None
+    if profile:
+        if Path(profile).is_dir():
+            return Path(profile)
+        candidates = [d for r in roots for d in r.glob(f"*{profile}*") if d.is_dir()]
+    else:
+        candidates = [c.parent for r in roots if r.is_dir() for c in r.glob("*/cookies.sqlite")]
+    candidates = [c for c in candidates if (c / "cookies.sqlite").exists()]
+    if not candidates:
+        return None
+    return max(candidates, key=lambda d: (d / "cookies.sqlite").stat().st_mtime)
+
+
+def _platform_token() -> str:
+    if sys.platform == "win32":
+        return "Windows NT 10.0; Win64; x64"
+    if sys.platform == "darwin":
+        return "Macintosh; Intel Mac OS X 10.15"
+    return "X11; Linux x86_64"
+
+
+def firefox_user_agent(profile: Optional[str] = None) -> Optional[str]:
+    """User-Agent of the local Firefox whose cookies are used, so Instagram sees
+    the session coming from the same browser that created it."""
+    d = _firefox_profile_dir(profile)
+    if d is None:
+        return None
+    try:
+        text = (d / "compatibility.ini").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    m = re.search(r"^LastVersion=(\d+)\.", text, re.MULTILINE)
+    if not m:
+        return None
+    major = m.group(1)
+    return f"Mozilla/5.0 ({_platform_token()}; rv:{major}.0) Gecko/20100101 Firefox/{major}.0"
+
+
 def _ydl_opts(cookies_browser: Optional[str], **extra: Any) -> Dict[str, Any]:
     opts: Dict[str, Any] = {
         "quiet": True,
@@ -70,7 +125,12 @@ def _ydl_opts(cookies_browser: Optional[str], **extra: Any) -> Dict[str, Any]:
         **extra,
     }
     if cookies_browser:
-        opts["cookiesfrombrowser"] = (cookies_browser,)
+        spec = parse_browser_spec(cookies_browser)
+        opts["cookiesfrombrowser"] = spec
+        if spec[0] == "firefox":
+            ua = firefox_user_agent(spec[1])
+            if ua:
+                opts["http_headers"] = {"User-Agent": ua}
     return opts
 
 
@@ -130,47 +190,61 @@ def _entry_to_video_info(entry: dict, url: str) -> VideoInfo:
     }
 
 
+@dataclass
+class InstagramMedia:
+    """What the info step learned, reused by the download step so the
+    logged-in API is hit once per reel instead of twice."""
+
+    url: str
+    browser: Optional[str]
+    raw: Optional[dict] = field(default=None, repr=False)
+
+
 def get_instagram_info(
     url: str,
     cookies_browser: Optional[str] = None,
     verbose: bool = True,
-) -> Tuple[VideoInfo, Optional[str]]:
-    """Return (metadata, browser whose cookies worked or None)."""
-    def action(browser: Optional[str]) -> VideoInfo:
-        with yt_dlp.YoutubeDL(_ydl_opts(browser)) as ydl:
+) -> Tuple[VideoInfo, InstagramMedia]:
+    """Return (metadata, handle for downloading the audio)."""
+    def action(browser: Optional[str]) -> dict:
+        with yt_dlp.YoutubeDL(_ydl_opts(browser, format=AUDIO_FORMAT)) as ydl:
             result = ydl.extract_info(url, download=False)
         if not result:
             raise VideoNotFoundError(url)
-        return _entry_to_video_info(result, url)
+        return result
 
-    return _with_cookie_fallback(url, action, cookies_browser, verbose)
+    raw, browser = _with_cookie_fallback(url, action, cookies_browser, verbose)
+    return _entry_to_video_info(raw, url), InstagramMedia(url, browser, raw)
 
 
-def download_audio(
-    url: str,
-    dest_dir: str,
-    cookies_browser: Optional[str] = None,
-    verbose: bool = True,
-) -> str:
-    """Download the best audio-only stream (falls back to the full video)."""
+def download_audio(media: InstagramMedia, dest_dir: str, verbose: bool = True) -> str:
+    """Download the best audio-only stream (falls back to the full video).
+
+    With the info dict from get_instagram_info, only the CDN is contacted."""
+    outtmpl = str(Path(dest_dir) / "%(id)s.%(ext)s")
+
+    if media.raw is not None:
+        opts = _ydl_opts(media.browser, format=AUDIO_FORMAT, outtmpl=outtmpl)
+        try:
+            with yt_dlp.YoutubeDL(opts) as ydl:
+                info = ydl.process_ie_result(dict(media.raw), download=True)
+                return ydl.prepare_filename(info)
+        except Exception:
+            pass  # stale CDN URL or similar: re-extract below
+
     def action(browser: Optional[str]) -> str:
-        opts = _ydl_opts(
-            browser,
-            format="bestaudio/best",
-            outtmpl=str(Path(dest_dir) / "%(id)s.%(ext)s"),
-        )
+        opts = _ydl_opts(browser, format=AUDIO_FORMAT, outtmpl=outtmpl)
         with yt_dlp.YoutubeDL(opts) as ydl:
-            info = ydl.extract_info(url, download=True)
+            info = ydl.extract_info(media.url, download=True)
             return ydl.prepare_filename(info)
 
-    path, _ = _with_cookie_fallback(url, action, cookies_browser, verbose)
+    path, _ = _with_cookie_fallback(media.url, action, media.browser, verbose)
     return path
 
 
 def get_instagram_segments(
-    url: str,
+    media: InstagramMedia,
     video_id: str,
-    cookies_browser: Optional[str] = None,
     verbose: bool = True,
 ) -> List[TranscriptSegment]:
     from .asr import transcribe_file
@@ -178,7 +252,7 @@ def get_instagram_segments(
     with tempfile.TemporaryDirectory(prefix="readtube-ig-") as tmp:
         if verbose:
             print("  downloading audio...", file=sys.stderr)
-        path = download_audio(url, tmp, cookies_browser, verbose)
+        path = download_audio(media, tmp, verbose)
         return transcribe_file(path, video_id, verbose=verbose)
 
 

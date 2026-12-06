@@ -26,5 +26,6 @@ El binario no está en el PATH global — usar siempre el path absoluto del `.ve
 URLs de Instagram van por el mismo flujo: readtube baja el audio y lo transcribe local (Parakeet v3 sobre onnxruntime). Instagram no tiene subtítulos.
 - **`--lang` no aplica**: el modelo detecta el idioma solo. Ver el idioma en el transcript para escribir el artículo.
 - **Login**: si el pedido anónimo falla, reintenta solo con cookies de Firefox (Martin está logueado ahí). `LoginRequiredError` → pedirle que entre a Instagram en Firefox.
+- **Cuidar la sesión**: uso personal de a pocos reels es seguro (1 pedido logueado por reel, User-Agent de su Firefox). No armar batches grandes de reels sobre su cuenta principal sin avisarle; para volumen, cuenta secundaria con `--cookies-from-browser firefox:<perfil>`.
 - **"no speech detected"**: reel de música + texto en pantalla. Decírselo; leer frames es una extensión pendiente, no improvisarla.
 - Requiere el extra `[instagram]` (`onnx-asr[hub]`, `av`), ya instalado en el venv de Book5. En el Mac: `pip install -e '.[instagram]'` antes del primer uso.

@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import random
 import re
 import sys
+import time
 from pathlib import Path
 from typing import Optional
 
@@ -50,6 +52,7 @@ def process_single(
     no_sponsorblock: bool = False,
     genre: Optional[str] = None,
     cookies_browser: Optional[str] = None,
+    prefetched: Optional[tuple] = None,
 ) -> str:
     """Process a single video URL (YouTube or Instagram). Returns the rendered content."""
 
@@ -59,13 +62,9 @@ def process_single(
     use_chapters = use_chapters if use_chapters is not None else config.output.chapters
 
     # 1. Fetch video info
-    progress("fetching video info...", verbose)
     instagram = is_instagram_url(url)
-    ig_browser = cookies_browser
-    if instagram:
-        video, ig_browser = get_instagram_info(url, cookies_browser, verbose)
-    else:
-        video = get_video_info(url)
+    # prefetched = _get_info()'s result, so batch mode does not fetch twice.
+    video, ig_media = prefetched or _get_info(url, cookies_browser, verbose)
     progress(f"  {video['title']}", verbose)
     progress(f"  {video['channel']}", verbose)
 
@@ -80,7 +79,7 @@ def process_single(
             if segments:
                 progress("  (from cache)", verbose)
             else:
-                segments = get_instagram_segments(url, video["video_id"], ig_browser, verbose)
+                segments = get_instagram_segments(ig_media, video["video_id"], verbose)
                 cache.set_transcript(video["video_id"], segments, "asr")
             return segments_to_text(segments, include_timestamps=timestamps)
         cached = cache.get_transcript(video["video_id"], lang)
@@ -265,17 +264,25 @@ def process_batch(
     progress(f"processing {len(urls)} URLs...", kwargs.get("verbose", True))
 
     results = []
+    last_instagram: Optional[float] = None
     for i, url in enumerate(urls, 1):
         progress(f"\n[{i}/{len(urls)}] {url}", kwargs.get("verbose", True))
 
+        if is_instagram_url(url):
+            if last_instagram is not None:
+                _instagram_pause(last_instagram, kwargs.get("verbose", True))
+            last_instagram = time.monotonic()
+
         try:
-            video = _get_info(url, kwargs.get("cookies_browser"), kwargs.get("verbose", True))
+            prefetched = _get_info(url, kwargs.get("cookies_browser"), kwargs.get("verbose", True))
+            video = prefetched[0]
             filename = _sanitize_filename(f"{video['channel']} - {video['title']}")
             fmt = kwargs.get("fmt") or config.output.default_format
             ext = fmt if fmt != "md" else "md"
             output_path = str(Path(output_dir) / f"{filename}.{ext}")
 
-            result = process_single(url, config, output_path=output_path, **kwargs)
+            result = process_single(url, config, output_path=output_path,
+                                    prefetched=prefetched, **kwargs)
             results.append(result)
         except ReadtubeError as e:
             progress(f"  skipped: {e.message}", kwargs.get("verbose", True))
@@ -283,10 +290,25 @@ def process_batch(
     return results
 
 
-def _get_info(url: str, cookies_browser: Optional[str] = None, verbose: bool = True) -> VideoInfo:
+# Gap between Instagram requests in batch mode, so a list of reels does not
+# reach the logged-in API as a burst. Randomized to avoid a fixed cadence.
+INSTAGRAM_PAUSE_RANGE = (20.0, 40.0)
+
+
+def _instagram_pause(last: float, verbose: bool = True) -> None:
+    gap = random.uniform(*INSTAGRAM_PAUSE_RANGE)
+    wait = gap - (time.monotonic() - last)
+    if wait > 0:
+        progress(f"  pausing {wait:.0f}s between Instagram requests...", verbose)
+        time.sleep(wait)
+
+
+def _get_info(url: str, cookies_browser: Optional[str] = None, verbose: bool = True) -> tuple:
+    """(VideoInfo, InstagramMedia | None) for any supported URL."""
+    progress("fetching video info...", verbose)
     if is_instagram_url(url):
-        return get_instagram_info(url, cookies_browser, verbose)[0]
-    return get_video_info(url)
+        return get_instagram_info(url, cookies_browser, verbose)
+    return get_video_info(url), None
 
 
 def _linkify_timestamps(text: str, video_id: str) -> str:

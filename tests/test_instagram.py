@@ -232,10 +232,11 @@ class TestPipelineWiring:
     @pytest.fixture
     def mocks(self, monkeypatch):
         calls = {"segments": [], "youtube": 0}
-        monkeypatch.setattr(pipeline, "get_instagram_info", lambda url, b, v: (dict(self.INFO), "firefox"))
+        media = instagram.InstagramMedia(self.URL, "firefox", {"id": "ABC123"})
+        monkeypatch.setattr(pipeline, "get_instagram_info", lambda url, b, v: (dict(self.INFO), media))
 
-        def segs(url, vid, browser, verbose):
-            calls["segments"].append(browser)
+        def segs(m, vid, verbose):
+            calls["segments"].append(m.browser)
             return list(self.SEGS)
 
         monkeypatch.setattr(pipeline, "get_instagram_segments", segs)
@@ -252,7 +253,7 @@ class TestPipelineWiring:
     def test_transcript_mode(self, config, mocks):
         out = pipeline.process_single(self.URL, config, mode="transcript", verbose=False)
         assert out == "Hola mundo."
-        assert mocks["segments"] == ["firefox"]  # browser from the info step is reused
+        assert mocks["segments"] == ["firefox"]  # handle from the info step is reused
         assert mocks["youtube"] == 0
 
     def test_cache_shared_between_plain_and_timestamps(self, config, mocks):
