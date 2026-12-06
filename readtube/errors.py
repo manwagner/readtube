@@ -59,6 +59,25 @@ class TranscriptNotAvailableError(ReadtubeError):
         super().__init__(message, hint)
 
 
+class SpeechToTextError(ReadtubeError):
+    """Local transcription failed or found no speech (sources without captions)."""
+
+    exit_code = EXIT_TRANSCRIPT_UNAVAILABLE
+
+
+class LoginRequiredError(ReadtubeError):
+    exit_code = EXIT_VIDEO_NOT_FOUND
+
+    def __init__(self, url: str, tried_browser: Optional[str] = None):
+        message = f"login required to access '{url}'"
+        if tried_browser:
+            hint = (f"cookies from {tried_browser} did not work: log in to the site in that browser,\n"
+                    f"  → or pass another one: --cookies-from-browser chrome|edge|brave|...")
+        else:
+            hint = "pass --cookies-from-browser firefox (or the browser where you are logged in)"
+        super().__init__(message, hint)
+
+
 class RateLimitError(ReadtubeError):
     exit_code = EXIT_GENERAL
 

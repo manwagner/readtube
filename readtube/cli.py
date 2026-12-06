@@ -1,4 +1,4 @@
-"""Readtube CLI — YouTube videos in, readable articles out."""
+"""Readtube CLI — YouTube videos and Instagram reels in, readable articles out."""
 
 from __future__ import annotations
 
@@ -26,6 +26,7 @@ examples:
   readtube URL --mode tldr                           # 3-5 bullet points
   readtube URL --mode transcript                     # raw transcript, no LLM
   readtube URL --timestamps                          # linked timestamps
+  readtube https://instagram.com/reel/xxx            # Instagram reel (local speech-to-text)
   readtube playlist URL -o ./articles/               # process playlist
   readtube batch urls.txt -o ./out/                  # batch from file
   readtube config                                    # show config
@@ -51,6 +52,8 @@ def _add_common_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--raw", action="store_true", help="skip transcript cleaning")
     parser.add_argument("--no-sponsorblock", action="store_true", help="disable SponsorBlock filtering")
     parser.add_argument("--genre", choices=["interview", "tutorial", "lecture", "documentary", "debate", "conference"], help="override genre detection")
+    parser.add_argument("--cookies-from-browser", metavar="BROWSER",
+                        help="browser to read login cookies from (Instagram; default: retry with firefox if needed)")
     parser.add_argument("--list-genres", action="store_true", help="show available genres")
     parser.add_argument("-v", "--verbose", action="store_true", help="show progress even when piping")
     parser.add_argument("-q", "--quiet", action="store_true", help="suppress all progress")
@@ -59,11 +62,11 @@ def _add_common_args(parser: argparse.ArgumentParser) -> None:
 def _build_single_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="readtube",
-        description="Turn YouTube videos into readable articles",
+        description="Turn YouTube videos and Instagram reels into readable articles",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=EPILOG,
     )
-    parser.add_argument("url", help="YouTube video URL")
+    parser.add_argument("url", help="YouTube video or Instagram reel URL")
     _add_common_args(parser)
     return parser
 
@@ -189,6 +192,7 @@ def _cmd_single(args, verbose: bool) -> None:
         raw=args.raw,
         no_sponsorblock=args.no_sponsorblock,
         genre=args.genre,
+        cookies_browser=args.cookies_from_browser,
     )
 
     # Print to stdout if no output file
@@ -225,6 +229,7 @@ def _cmd_playlist(args, verbose: bool) -> None:
         raw=args.raw,
         no_sponsorblock=args.no_sponsorblock,
         genre=args.genre,
+        cookies_browser=args.cookies_from_browser,
     )
 
     progress(f"\nprocessed {len(results)} videos", verbose)
@@ -256,6 +261,7 @@ def _cmd_batch(args, verbose: bool) -> None:
         raw=args.raw,
         no_sponsorblock=args.no_sponsorblock,
         genre=args.genre,
+        cookies_browser=args.cookies_from_browser,
     )
 
     progress(f"\nprocessed {len(results)} URLs", verbose)

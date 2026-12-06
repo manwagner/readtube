@@ -1,6 +1,6 @@
 # Readtube
 
-Turn YouTube videos into articles you actually want to read.
+Turn YouTube videos and Instagram reels into articles you actually want to read.
 
 Readtube fetches transcripts from YouTube videos and transforms them into
 polished, well-structured articles using any LLM. Local-first, Unix-native,
@@ -24,6 +24,9 @@ pip install "readtube[epub] @ git+https://github.com/unbalancedparentheses/readt
 
 # With Claude API
 pip install "readtube[claude] @ git+https://github.com/unbalancedparentheses/readtube.git"
+
+# With Instagram reels (local speech-to-text)
+pip install "readtube[instagram] @ git+https://github.com/unbalancedparentheses/readtube.git"
 
 # Everything
 pip install "readtube[all] @ git+https://github.com/unbalancedparentheses/readtube.git"
@@ -128,6 +131,32 @@ readtube playlist "https://youtube.com/playlist?list=PLxxx" --max 10
 readtube batch urls.txt -o ./articles/
 ```
 
+### Instagram Reels
+
+Instagram publishes no captions, so readtube transcribes the audio locally:
+
+```bash
+readtube "https://www.instagram.com/reel/SHORTCODE/"                  # article
+readtube "https://www.instagram.com/reel/SHORTCODE/" --mode transcript
+readtube "https://www.instagram.com/reel/SHORTCODE/" --cookies-from-browser chrome
+```
+
+- **Speech-to-text:** NVIDIA Parakeet TDT 0.6B v3 via [onnx-asr](https://github.com/istupakov/onnx-asr)
+  on onnxruntime. Runs on CPU (a 60 s reel takes ~25 s), and detects the language
+  automatically (25 European languages), so `--lang` is ignored. The model
+  (~650 MB) is downloaded from Hugging Face on first use.
+- **Login:** most reels need a logged-in session. If the anonymous request is
+  refused, readtube retries with your Firefox cookies; pass
+  `--cookies-from-browser <browser>` to use another browser. No password is
+  ever asked for.
+- **Limits:** only spoken words are captured. Reels that are music plus
+  on-screen text fail with "no speech detected". SponsorBlock and timestamp
+  links are YouTube-only (`--timestamps` still prints `[m:ss]` markers).
+- **Windows Smart App Control:** onnxruntime's DLLs are Microsoft-signed and
+  load fine; faster-whisper's ctranslate2 is blocked, which is why it is not used.
+  SAC also blocks the pip-generated `readtube.exe` launcher: run
+  `python -m readtube` instead.
+
 ### Transcript Mode (No LLM)
 
 Fetch and clean transcripts without any LLM:
@@ -211,7 +240,7 @@ pip install -e ".[all]"
 pytest
 ```
 
-87 tests. 13 source files. 2 core dependencies.
+258 tests. 19 source files. 2 core dependencies.
 
 ## License
 

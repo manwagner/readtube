@@ -18,6 +18,12 @@ from .clean import clean_transcript
 from .config import Config, progress, resolve_llm_config
 from .errors import ReadtubeError
 from .genre import detect_genre, get_genre_system_prompt
+from .instagram import (
+    get_instagram_info,
+    get_instagram_segments,
+    is_instagram_url,
+    segments_to_text,
+)
 from .llm import get_backend
 from .prompts import build_custom_prompt, get_prompt
 from .render import render_output
@@ -43,8 +49,9 @@ def process_single(
     raw: bool = False,
     no_sponsorblock: bool = False,
     genre: Optional[str] = None,
+    cookies_browser: Optional[str] = None,
 ) -> str:
-    """Process a single video URL. Returns the rendered content."""
+    """Process a single video URL (YouTube or Instagram). Returns the rendered content."""
 
     cache = Cache(config.cache.dir, config.cache.ttl_days)
     mode = mode or config.output.default_mode
@@ -53,23 +60,40 @@ def process_single(
 
     # 1. Fetch video info
     progress("fetching video info...", verbose)
-    video = get_video_info(url)
+    instagram = is_instagram_url(url)
+    ig_browser = cookies_browser
+    if instagram:
+        video, ig_browser = get_instagram_info(url, cookies_browser, verbose)
+    else:
+        video = get_video_info(url)
     progress(f"  {video['title']}", verbose)
     progress(f"  {video['channel']}", verbose)
 
     # Cache metadata
     cache.set_metadata(video["video_id"], dict(video))
 
-    # 2. Transcript mode - no LLM needed
-    if mode == "transcript":
+    def load_transcript() -> str:
         progress("downloading transcript...", verbose)
+        if instagram:
+            # Cache the timed segments so --timestamps does not re-transcribe.
+            segments = cache.get_transcript(video["video_id"], "asr")
+            if segments:
+                progress("  (from cache)", verbose)
+            else:
+                segments = get_instagram_segments(url, video["video_id"], ig_browser, verbose)
+                cache.set_transcript(video["video_id"], segments, "asr")
+            return segments_to_text(segments, include_timestamps=timestamps)
         cached = cache.get_transcript(video["video_id"], lang)
         if cached:
             progress("  (from cache)", verbose)
-            transcript = cached
-        else:
-            transcript = get_transcript(video["video_id"], lang=lang, include_timestamps=timestamps)
-            cache.set_transcript(video["video_id"], transcript, lang)
+            return cached
+        text = get_transcript(video["video_id"], lang=lang, include_timestamps=timestamps)
+        cache.set_transcript(video["video_id"], text, lang)
+        return text
+
+    # 2. Transcript mode - no LLM needed
+    if mode == "transcript":
+        transcript = load_transcript()
 
         word_count = len(transcript.split())
         progress(f"  {word_count} words", verbose)
@@ -82,20 +106,13 @@ def process_single(
         return transcript
 
     # 3. Fetch transcript
-    progress("downloading transcript...", verbose)
-    cached = cache.get_transcript(video["video_id"], lang)
-    if cached:
-        progress("  (from cache)", verbose)
-        transcript = cached
-    else:
-        transcript = get_transcript(video["video_id"], lang=lang, include_timestamps=timestamps)
-        cache.set_transcript(video["video_id"], transcript, lang)
+    transcript = load_transcript()
 
     word_count = len(transcript.split())
     progress(f"  {word_count} words", verbose)
 
-    # 3b. SponsorBlock filtering
-    if not no_sponsorblock:
+    # 3b. SponsorBlock filtering (YouTube only)
+    if not no_sponsorblock and not instagram:
         try:
             timed_segments = get_transcript_segments(video["video_id"], lang=lang)
             filtered = remove_sponsors(video["video_id"], transcript, timed_segments)
@@ -180,7 +197,7 @@ def process_single(
         article_md = backend.generate(user_prompt, system_prompt)
 
     # 8. Post-process timestamps into links
-    if timestamps:
+    if timestamps and not instagram:
         article_md = _linkify_timestamps(article_md, video["video_id"])
 
     reading_time = estimate_reading_time(len(article_md.split()))
@@ -252,7 +269,7 @@ def process_batch(
         progress(f"\n[{i}/{len(urls)}] {url}", kwargs.get("verbose", True))
 
         try:
-            video = get_video_info(url)
+            video = _get_info(url, kwargs.get("cookies_browser"), kwargs.get("verbose", True))
             filename = _sanitize_filename(f"{video['channel']} - {video['title']}")
             fmt = kwargs.get("fmt") or config.output.default_format
             ext = fmt if fmt != "md" else "md"
@@ -264,6 +281,12 @@ def process_batch(
             progress(f"  skipped: {e.message}", kwargs.get("verbose", True))
 
     return results
+
+
+def _get_info(url: str, cookies_browser: Optional[str] = None, verbose: bool = True) -> VideoInfo:
+    if is_instagram_url(url):
+        return get_instagram_info(url, cookies_browser, verbose)[0]
+    return get_video_info(url)
 
 
 def _linkify_timestamps(text: str, video_id: str) -> str:

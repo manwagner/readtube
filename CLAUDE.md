@@ -11,7 +11,7 @@ Flujo:
 
 Modo `transcript` puro: correr `--mode transcript` y mostrar el output tal cual, sin procesar.
 
-## Idioma
+## Idioma (YouTube)
 
 Sin `--lang`, readtube agarra el primer track disponible — frecuentemente subtítulos en inglés (auto-traducidos o manuales) aun cuando el audio del video sea otro idioma. Esto deriva en artículos en idioma equivocado.
 
@@ -19,4 +19,12 @@ Sin `--lang`, readtube agarra el primer track disponible — frecuentemente subt
 
 El binario no está en el PATH global — usar siempre el path absoluto del `.venv` según la máquina:
 - **Mac (M2):** `/Users/martinwagner/Projects/ReadTube/.venv/bin/readtube`
-- **Book5 (Windows):** `C:\Users\marti\Projects\readtube\.venv\Scripts\readtube.exe`
+- **Book5 (Windows):** `C:/Users/marti/Projects/readtube/.venv/Scripts/python.exe -m readtube`. **No** usar `readtube.exe`: Smart App Control lo bloquea (launcher de pip sin firma).
+
+## Instagram (reels / posts)
+
+URLs de Instagram van por el mismo flujo: readtube baja el audio y lo transcribe local (Parakeet v3 sobre onnxruntime). Instagram no tiene subtítulos.
+- **`--lang` no aplica**: el modelo detecta el idioma solo. Ver el idioma en el transcript para escribir el artículo.
+- **Login**: si el pedido anónimo falla, reintenta solo con cookies de Firefox (Martin está logueado ahí). `LoginRequiredError` → pedirle que entre a Instagram en Firefox.
+- **"no speech detected"**: reel de música + texto en pantalla. Decírselo; leer frames es una extensión pendiente, no improvisarla.
+- Requiere el extra `[instagram]` (`onnx-asr[hub]`, `av`), ya instalado en el venv de Book5. En el Mac: `pip install -e '.[instagram]'` antes del primer uso.

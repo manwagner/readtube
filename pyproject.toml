@@ -5,14 +5,14 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "readtube"
 version = "0.2.0"
-description = "Turn YouTube videos into readable articles"
+description = "Turn YouTube videos and Instagram reels into readable articles"
 readme = "README.md"
 license = {text = "MIT"}
 requires-python = ">=3.10"
 authors = [
     {name = "Federico Carrone", email = "mail@fcarrone.com"}
 ]
-keywords = ["youtube", "article", "transcript", "yt-dlp", "llm"]
+keywords = ["youtube", "instagram", "article", "transcript", "yt-dlp", "llm"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Environment :: Console",
@@ -38,12 +38,15 @@ html = ["markdown>=3.4"]
 pdf = ["weasyprint>=60.0", "markdown>=3.4"]
 claude = ["anthropic>=0.20.0"]
 openai = ["openai>=1.0.0"]
+instagram = ["onnx-asr[hub]>=0.12", "av>=12"]
 all = [
     "ebooklib>=0.18",
     "markdown>=3.4",
     "weasyprint>=60.0",
     "anthropic>=0.20.0",
     "openai>=1.0.0",
+    "onnx-asr[hub]>=0.12",
+    "av>=12",
 ]
 dev = [
     "pytest>=7.0",
